@@ -363,3 +363,12 @@ def download(job_id: str):
         media_type="video/mp4",
         filename=f"slop_machine_{job_id[:8]}.mp4",
     )
+
+
+# ---------------------------------------------------------------------------
+# Serve built React frontend (production only — skipped if dist is absent)
+# ---------------------------------------------------------------------------
+
+FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
