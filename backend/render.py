@@ -94,11 +94,11 @@ class RenderJob:
                 "-f", "concat",
                 "-safe", "0",
                 "-i", str(concat_list),
-                "-c:v", "libx264",
-                "-preset", "fast",
-                "-crf", "23",
-                "-c:a", "aac",
-                "-b:a", "192k",
+                # Stream-copy: intermediates are already H.264/AAC at target
+                # quality — re-encoding here would just waste time with no
+                # quality benefit.  +faststart rewrites the moov atom in-place
+                # without a full decode/encode cycle.
+                "-c", "copy",
                 "-movflags", "+faststart",
                 str(self.output_path),
             ]
@@ -172,11 +172,14 @@ class RenderJob:
             "-map", f"[{last_audio}]",
             "-c:v", "libx264",
             "-preset", "fast",
+            "-tune", "stillimage",
             "-crf", "23",
             "-c:a", "aac",
             "-b:a", "192k",
+            "-ar", "44100",
             "-shortest",
             "-r", str(self.fps),
+            "-movflags", "+faststart",
             str(output),
         ]
         return cmd
@@ -214,8 +217,9 @@ class RenderJob:
             next_a = f"a{anim_idx}"
 
             if anim == "none":
-                parts.append(f"[{cur_v}]null[{next_v}]")
-                parts.append(f"[{cur_a}]anull[{next_a}]")
+                # Passthrough — don't emit null/anull; just keep current labels
+                # so the final out_v/out_a rename below handles it cleanly.
+                continue
 
             elif anim == "audio_visualizer":
                 wave_label = f"waves{anim_idx}"
@@ -344,13 +348,22 @@ class RenderJob:
             cur_a = next_a
             anim_idx += 1
 
-        # Final output labels expected by -map
-        final_v = f"out_v"
-        final_a = f"out_a"
-        parts.append(f"[{cur_v}]null[{final_v}]")
-        parts.append(f"[{cur_a}]anull[{final_a}]")
+        # Final output labels expected by -map.
+        # When no animations ran, base_v is still the last video label — rename
+        # it directly in the scale filter so we avoid an extra null passthrough.
+        # For all other cases append a single null/anull to produce the required
+        # [out_v]/[out_a] labels.
+        if cur_v == "base_v":
+            parts[-1] = parts[-1].replace("[base_v]", "[out_v]")
+        else:
+            parts.append(f"[{cur_v}]null[out_v]")
 
-        return ";".join(parts), final_v, final_a
+        if cur_a == "1:a":
+            parts.append("[1:a]anull[out_a]")
+        else:
+            parts.append(f"[{cur_a}]anull[out_a]")
+
+        return ";".join(parts), "out_v", "out_a"
 
     # ------------------------------------------------------------------
     # Transitions
